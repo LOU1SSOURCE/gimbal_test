@@ -19,8 +19,28 @@ static Gimbal_Upload_Data_s gimbal_feedback_data; // 回传给cmd的云台状态
 static Gimbal_Ctrl_Cmd_s gimbal_cmd_recv;         // 来自cmd的控制信息
 
 static float gravity_re = -1.0;
+static float current_re = 0.0;
+static float pitch_speed_out,pitch_angle_out = 0.0f;
 static float yaw_offset = 0;    //上电时yaw电机的偏转角
 static float total_angle = 0.0f;
+
+PIDInstance pitch_angle_PID={
+    .Kp = 0.2,
+    .Ki = 0.0,
+    .Kd = 0.01,
+    .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
+    .IntegralLimit = 1,
+    .MaxOut = 1.5,
+};
+PIDInstance pitch_speed_PID={
+    .Kp = 1.0,
+    .Ki = 0.02,
+    .Kd = 0.0,
+    .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
+    .IntegralLimit = 1,
+    .MaxOut = 3,
+};
+
 void GimbalInit()
 {
     gimba_IMU_data = INS_Init(); // IMU先初始化,获取姿态数据指针赋给yaw电机的其他数据来源
@@ -75,11 +95,9 @@ void GimbalInit()
                 .Kd = -0.0, //0.01
                 .DeadBand = 0.1,
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement | PID_OutputFilter,
-                // .CoefA = 2.0,
-                // .CoefB = 0.1,
                 .Output_LPF_RC = 0.005,
                 .IntegralLimit = 10,//200
-                .MaxOut = 40,
+                .MaxOut = 0,
             },
             .speed_PID = {
                 .Kp = -0.025,     // 0.005
@@ -87,12 +105,13 @@ void GimbalInit()
                 .Kd = -0.0005,   // 0.0001
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
                 .IntegralLimit = 1,//2
-                .MaxOut = 5,
+                .MaxOut = 0,
             },
         .other_angle_feedback_ptr = &gimba_IMU_data->Pitch,//角度环反馈源
             // 还需要增加角速度额外反馈指针,注意方向,ins_task.md中有c板的bodyframe坐标系说明
         // .other_speed_feedback_ptr = &gimba_IMU_data->Gyro[1],//速度环反馈源
-        .current_feedforward_ptr = &gravity_re,//重力补偿前馈
+        // .current_feedforward_ptr = &gravity_re,//重力补偿前馈
+        .current_feedforward_ptr = &current_re,//重力补偿前馈
         },
         .controller_setting_init_config = {
             .angle_feedback_source = OTHER_FEED,
@@ -139,8 +158,8 @@ void GimbalTask()
     current_pitch_ref = gimbal_cmd_recv.pitch;
     if(current_pitch_ref - last_pitch_ref > 0.001f)//下降
     {
-        if(gimba_IMU_data->Pitch <= 0.0)gravity_re = 0.05 * gimba_IMU_data->Pitch - 0.96;
-        if(gimba_IMU_data->Pitch > 0.0)gravity_re = 0.02 * gimba_IMU_data->Pitch - 1.12;
+        if(gimba_IMU_data->Pitch <= 0.0)gravity_re = 0.05 * gimba_IMU_data->Pitch - 1.05;
+        if(gimba_IMU_data->Pitch > 0.0)gravity_re = 0.02 * gimba_IMU_data->Pitch - 1.22;
     }
     else if((current_pitch_ref - last_pitch_ref) < -0.001f)//上升
     {
@@ -151,7 +170,7 @@ void GimbalTask()
     {
         // gravity_re = 0.8;
     }
-
+    current_re = gravity_re + pitch_angle_out;
     // 获取云台控制数据
     // 后续增加未收到数据的处理
     SubGetMessage(gimbal_sub, &gimbal_cmd_recv);
@@ -164,6 +183,8 @@ void GimbalTask()
     case GIMBAL_ZERO_FORCE:
         DJIMotorStop(yaw_motor);
         DMMotorStop(pitch_motor);
+        pitch_angle_out = 0;
+        pitch_speed_out = 0;
         break;
     // 使用陀螺仪的反馈,底盘根据yaw电机的offset跟随云台或视觉模式采用
     case GIMBAL_GYRO_MODE: // 后续只保留此模式
@@ -174,9 +195,9 @@ void GimbalTask()
         DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, MOTOR_FEED);
         DJIMotorSetRef(yaw_motor, gimbal_cmd_recv.yaw); // yaw和pitch会在robot_cmd中处理好多圈和单圈
         
-        DMMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
-        DMMotorSetRef(pitch_motor, gimbal_cmd_recv.pitch);
-        DMMotorSetFed(pitch_motor, gravity_re);
+        pitch_speed_out = PIDCalculate(&pitch_speed_PID, gimba_IMU_data->Gyro[1], pitch_angle_out);
+        pitch_angle_out = PIDCalculate(&pitch_angle_PID, gimba_IMU_data->Pitch, gimbal_cmd_recv.pitch);
+        DMMotorSetFed(pitch_motor, current_re);
         break;
     default:
         break;
