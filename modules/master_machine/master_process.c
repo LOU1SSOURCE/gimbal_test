@@ -233,7 +233,7 @@ Vision_Recv_s *VisionInit(UART_HandleTypeDef *_handle)
     USB_Init_Config_s conf = {.rx_cbk = DecodeVision};
     vis_recv_buff = USBInit(conf);
     
-    VisionSetFlag(COLOR_RED, VISION_MODE_AIM, SMALL_AMU_15); // 默认值
+    VisionSetFlag(COLOR_RED, VISION_MODE_AIM, SMALL_AMU_25); // 默认值
 
     // 为master process注册daemon,用于判断视觉通信是否离线
     Daemon_Init_Config_s daemon_conf = {

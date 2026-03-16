@@ -18,7 +18,7 @@ static Subscriber_t *gimbal_sub;                  // cmd控制消息订阅者
 static Gimbal_Upload_Data_s gimbal_feedback_data; // 回传给cmd的云台状态信息
 static Gimbal_Ctrl_Cmd_s gimbal_cmd_recv;         // 来自cmd的控制信息
 
-static float gravity_re = 0;
+static float gravity_re = -1.0;
 static float yaw_offset = 0;    //上电时yaw电机的偏转角
 static float total_angle = 0.0f;
 void GimbalInit()

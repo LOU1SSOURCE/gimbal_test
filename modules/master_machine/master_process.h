@@ -72,6 +72,7 @@ typedef enum
 	BIG_AMU_16 = 16,
 	SMALL_AMU_18 = 18,
 	SMALL_AMU_30 = 30,
+	SMALL_AMU_25 = 25,
 } Bullet_Speed_e;
 
 typedef struct
